@@ -18,7 +18,7 @@ import { rolesService, type Role } from '@/features/roles';
 import { normalizeError, toUserMessage } from '@/lib/api/errors';
 import { lo } from '@/lib/i18n/lo';
 import { USERS_PAGE_SIZE, usersService } from '../api/users.service';
-import { impliesAllPermissions, permissionSummary } from '../lib/user-mapper';
+import { hasCustomPermissionOverride, impliesAllPermissions, permissionSummary } from '../lib/user-mapper';
 import { USERS_PAGE_SIZES, useUsersListStore, useUsersListUrlSync } from '../store/users-list.store';
 import { USER_ROLES, type AdminUser } from '../types';
 import { ResetPasswordDialog } from './reset-password-dialog';
@@ -145,7 +145,21 @@ export function UsersView() {
               </span>
             );
           }
-          return <span className="text-xs text-(--text-secondary)">{permissionSummary(u)}</span>;
+          const isOverride = hasCustomPermissionOverride(u);
+          return (
+            <div className="flex flex-col items-start gap-1">
+              <span className="text-xs text-(--text-secondary)">{permissionSummary(u)}</span>
+              <span
+                className={
+                  isOverride
+                    ? 'inline-flex items-center rounded-md border border-amber-400/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300'
+                    : 'inline-flex items-center rounded-md border border-sky-400/25 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-300'
+                }
+              >
+                {isOverride ? lo.users.overrideBadge : lo.users.inheritedBadge}
+              </span>
+            </div>
+          );
         },
       },
       {

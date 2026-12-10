@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { lo } from '@/lib/i18n/lo';
 import type { CoreModuleKey, ModulePermission } from '@/types/domain';
-import { DIVISIONS, type AdminUser } from '../types';
+import type { AdminUser } from '../types';
 
 const v = lo.users.validation;
 
@@ -18,9 +18,7 @@ const modulePermissionShape = z.object({
 const shape = {
   fullName: optionalText,
   department: optionalText,
-  division: z
-    .string(v.invalid)
-    .refine((s) => s === '' || (DIVISIONS as readonly string[]).includes(s), v.divisionInvalid),
+  division: optionalText,
   email: z
     .string(v.invalid)
     .trim()
@@ -33,6 +31,7 @@ const shape = {
     .refine((s) => s === '' || /^\+?[0-9][0-9\s-]{3,}$/.test(s), v.phoneInvalid),
   role: z.string(v.required).min(1, v.required),
   roleId: z.string().optional(),
+  useCustomPermissions: z.boolean(),
   canView: z.boolean(),
   canUpload: z.boolean(),
   canEdit: z.boolean(),
@@ -64,14 +63,47 @@ export const userEditSchema = z.object({ employeeCode: z.string(), ...shape }, v
 
 export type UserFormValues = z.infer<typeof userCreateSchema>;
 
-export function emptyUserForm(): UserFormValues {
-  const emptyPerm: ModulePermission = {
+function emptyPerm(): ModulePermission {
+  return {
     canView: false,
     canUpload: false,
     canEdit: false,
     canDelete: false,
     canDownload: false,
   };
+}
+
+function fullPerm(): ModulePermission {
+  return {
+    canView: true,
+    canUpload: true,
+    canEdit: true,
+    canDelete: true,
+    canDownload: true,
+  };
+}
+
+function mergePerms(a?: ModulePermission, b?: ModulePermission): ModulePermission {
+  return {
+    canView: Boolean(a?.canView || b?.canView),
+    canUpload: Boolean(a?.canUpload || b?.canUpload),
+    canEdit: Boolean(a?.canEdit || b?.canEdit),
+    canDelete: Boolean(a?.canDelete || b?.canDelete),
+    canDownload: Boolean(a?.canDownload || b?.canDownload),
+  };
+}
+
+function clampDeptHead(perm: ModulePermission): ModulePermission {
+  return {
+    canView: perm.canView,
+    canUpload: false,
+    canEdit: false,
+    canDelete: false,
+    canDownload: perm.canDownload,
+  };
+}
+
+export function emptyUserForm(): UserFormValues {
   return {
     employeeCode: '',
     fullName: '',
@@ -81,6 +113,7 @@ export function emptyUserForm(): UserFormValues {
     phone: '',
     role: 'VIEWER',
     roleId: undefined,
+    useCustomPermissions: false,
     canView: false,
     canUpload: false,
     canEdit: false,
@@ -88,51 +121,75 @@ export function emptyUserForm(): UserFormValues {
     canDownload: false,
     isActive: true,
     modulePermissions: {
-      CONTRACTS: { ...emptyPerm },
-      POWER_CONTRACTS: { ...emptyPerm },
-      LEGAL_AND_DISPUTE: { ...emptyPerm },
+      CONTRACTS: emptyPerm(),
+      POWER_CONTRACTS: emptyPerm(),
+      LEGAL_AND_DISPUTE: emptyPerm(),
     },
   };
 }
 
 export function fromAdminUser(u: AdminUser): UserFormValues {
-  const getPillarPerm = (key: CoreModuleKey): ModulePermission => {
-    if (u.permissionsByModule && u.permissionsByModule[key]) {
-      return { ...u.permissionsByModule[key] };
-    }
-    const found = u.modulePermissions?.find((m) => m.module === key);
-    if (found) {
+  const isAdmin = u.role === 'ADMIN';
+  const isDeptHead = u.role === 'DEPARTMENT_HEAD';
+  const hasOverride = !isAdmin && Array.isArray(u.modulePermissions) && u.modulePermissions.length > 0;
+  const hasEffectiveMap = Boolean(u.permissionsByModule && Object.keys(u.permissionsByModule).length > 0);
+
+  const findOverridePerm = (key: CoreModuleKey): ModulePermission | null => {
+    if (!hasOverride || !u.modulePermissions) return null;
+    const direct = u.modulePermissions.find((m) => m.module.toUpperCase() === key);
+    if (direct) {
       return {
-        canView: found.canView,
-        canUpload: found.canUpload,
-        canEdit: found.canEdit,
-        canDelete: found.canDelete,
-        canDownload: found.canDownload,
+        canView: direct.canView,
+        canUpload: direct.canUpload,
+        canEdit: direct.canEdit,
+        canDelete: direct.canDelete,
+        canDownload: direct.canDownload,
       };
     }
     if (key === 'LEGAL_AND_DISPUTE') {
-      const legalFound =
-        u.permissionsByModule?.LEGAL_DOCUMENTS ??
-        u.permissionsByModule?.LEGAL_CASES ??
-        u.modulePermissions?.find((m) => m.module === 'LEGAL_DOCUMENTS' || m.module === 'LEGAL_CASES');
-      if (legalFound) {
-        return {
-          canView: legalFound.canView,
-          canUpload: legalFound.canUpload,
-          canEdit: legalFound.canEdit,
-          canDelete: legalFound.canDelete,
-          canDownload: legalFound.canDownload,
-        };
+      const docs = u.modulePermissions.find((m) => m.module.toUpperCase() === 'LEGAL_DOCUMENTS');
+      const cases = u.modulePermissions.find((m) => m.module.toUpperCase() === 'LEGAL_CASES');
+      if (docs || cases) {
+        return mergePerms(docs, cases);
       }
     }
-    // Fallback if legacy flat flags
-    return {
-      canView: u.canView,
-      canUpload: u.canUpload,
-      canEdit: u.canEdit,
-      canDelete: u.canDelete,
-      canDownload: u.canDownload,
-    };
+    return null;
+  };
+
+  const findEffectivePerm = (key: CoreModuleKey): ModulePermission | null => {
+    if (!hasEffectiveMap || !u.permissionsByModule) return null;
+    const direct = u.permissionsByModule[key];
+    if (direct) return { ...direct };
+    if (key === 'LEGAL_AND_DISPUTE') {
+      const docs = u.permissionsByModule.LEGAL_DOCUMENTS;
+      const cases = u.permissionsByModule.LEGAL_CASES;
+      if (docs || cases) {
+        return mergePerms(docs, cases);
+      }
+    }
+    return null;
+  };
+
+  const getPillarPerm = (key: CoreModuleKey): ModulePermission => {
+    if (isAdmin) return fullPerm();
+
+    let resolved: ModulePermission;
+    if (hasOverride) {
+      resolved = findOverridePerm(key) ?? findEffectivePerm(key) ?? emptyPerm();
+    } else if (hasEffectiveMap) {
+      resolved = findEffectivePerm(key) ?? emptyPerm();
+    } else {
+      // Legacy fallback only when neither modulePermissions nor permissionsByModule was returned
+      resolved = {
+        canView: u.canView,
+        canUpload: u.canUpload,
+        canEdit: u.canEdit,
+        canDelete: u.canDelete,
+        canDownload: u.canDownload,
+      };
+    }
+
+    return isDeptHead ? clampDeptHead(resolved) : resolved;
   };
 
   return {
@@ -144,6 +201,7 @@ export function fromAdminUser(u: AdminUser): UserFormValues {
     phone: u.phone ?? '',
     role: u.role,
     roleId: u.roleId ?? undefined,
+    useCustomPermissions: hasOverride,
     canView: u.canView,
     canUpload: u.canUpload,
     canEdit: u.canEdit,

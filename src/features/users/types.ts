@@ -69,15 +69,22 @@ export interface HrmEmployee {
 export interface UserCreatePayload extends PermissionFlags {
   employeeCode: string;
   role: string;
+  roleId?: string;
   division?: string;
+  department?: string;
+  fullName?: string;
+  email?: string;
+  phone?: string;
   modulePermissions?: ModulePermissionDto[];
 }
 
 /** UpdateUserDto */
 export interface UserUpdatePayload extends Partial<PermissionFlags> {
   role?: string;
+  roleId?: string;
   isActive?: boolean;
   division?: string;
+  department?: string;
   modulePermissions?: ModulePermissionDto[];
 }
 

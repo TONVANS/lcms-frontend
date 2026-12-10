@@ -18,10 +18,15 @@ export {
   toHrmEmployee,
   hrmToFormPatch,
   impliesAllPermissions,
+  hasCustomPermissionOverride,
+  clampMatrixForRole,
+  rolePermissionsToMatrix,
+  toBackendModulePermissions,
   resolveFlags,
   toCreatePayload,
   diffUserUpdate,
   permissionSummary,
+  type PillarMatrix,
 } from './lib/user-mapper';
 export {
   userCreateSchema,

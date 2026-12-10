@@ -1,9 +1,8 @@
 import { toStr } from '@/lib/api/envelope';
 import { lo } from '@/lib/i18n/lo';
-import type { ModulePermission } from '@/types/domain';
+import type { CoreModuleKey, ModulePermission } from '@/types/domain';
 import type { UserFormValues } from '../schemas/user.schema';
 import {
-  DIVISIONS,
   PERMISSION_KEYS,
   type AdminUser,
   type HrmEmployee,
@@ -15,6 +14,134 @@ import {
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Rec) : {});
+
+export type PillarMatrix = Record<CoreModuleKey, ModulePermission>;
+
+function emptyPerm(): ModulePermission {
+  return {
+    canView: false,
+    canUpload: false,
+    canEdit: false,
+    canDelete: false,
+    canDownload: false,
+  };
+}
+
+function fullPerm(): ModulePermission {
+  return {
+    canView: true,
+    canUpload: true,
+    canEdit: true,
+    canDelete: true,
+    canDownload: true,
+  };
+}
+
+export function emptyPillarMatrix(): PillarMatrix {
+  return {
+    CONTRACTS: emptyPerm(),
+    POWER_CONTRACTS: emptyPerm(),
+    LEGAL_AND_DISPUTE: emptyPerm(),
+  };
+}
+
+export function fullPillarMatrix(): PillarMatrix {
+  return {
+    CONTRACTS: fullPerm(),
+    POWER_CONTRACTS: fullPerm(),
+    LEGAL_AND_DISPUTE: fullPerm(),
+  };
+}
+
+function clampDeptHeadPerm(p: ModulePermission): ModulePermission {
+  return {
+    canView: p.canView,
+    canUpload: false,
+    canEdit: false,
+    canDelete: false,
+    canDownload: p.canDownload,
+  };
+}
+
+/** Enforces role invariants (ADMIN = full access, DEPARTMENT_HEAD = read-only audit). */
+export function clampMatrixForRole(role: string, matrix: PillarMatrix): PillarMatrix {
+  if (role === 'ADMIN') {
+    return fullPillarMatrix();
+  }
+  if (role === 'DEPARTMENT_HEAD') {
+    return {
+      CONTRACTS: clampDeptHeadPerm(matrix.CONTRACTS),
+      POWER_CONTRACTS: clampDeptHeadPerm(matrix.POWER_CONTRACTS),
+      LEGAL_AND_DISPUTE: clampDeptHeadPerm(matrix.LEGAL_AND_DISPUTE),
+    };
+  }
+  return {
+    CONTRACTS: { ...matrix.CONTRACTS },
+    POWER_CONTRACTS: { ...matrix.POWER_CONTRACTS },
+    LEGAL_AND_DISPUTE: { ...matrix.LEGAL_AND_DISPUTE },
+  };
+}
+
+/** Builds a 3-pillar matrix preview from a backend Role's permissions array. */
+export function rolePermissionsToMatrix(
+  roleName: string,
+  rolePermissions?: readonly ModulePermissionDto[],
+): PillarMatrix {
+  if (roleName === 'ADMIN') {
+    return fullPillarMatrix();
+  }
+
+  const perms = rolePermissions ?? [];
+  if (roleName === 'DEPARTMENT_HEAD' && perms.length === 0) {
+    const audit: ModulePermission = {
+      canView: true,
+      canUpload: false,
+      canEdit: false,
+      canDelete: false,
+      canDownload: true,
+    };
+    return {
+      CONTRACTS: { ...audit },
+      POWER_CONTRACTS: { ...audit },
+      LEGAL_AND_DISPUTE: { ...audit },
+    };
+  }
+
+  const out = emptyPillarMatrix();
+  for (const p of perms) {
+    const mod = String(p.module).toUpperCase();
+    if (mod === 'CONTRACTS' || mod === 'POWER_CONTRACTS' || mod === 'LEGAL_AND_DISPUTE') {
+      out[mod] = {
+        canView: p.canView,
+        canUpload: p.canUpload,
+        canEdit: p.canEdit,
+        canDelete: p.canDelete,
+        canDownload: p.canDownload,
+      };
+    } else if (mod === 'LEGAL_DOCUMENTS' || mod === 'LEGAL_CASES') {
+      out.LEGAL_AND_DISPUTE = {
+        canView: out.LEGAL_AND_DISPUTE.canView || p.canView,
+        canUpload: out.LEGAL_AND_DISPUTE.canUpload || p.canUpload,
+        canEdit: out.LEGAL_AND_DISPUTE.canEdit || p.canEdit,
+        canDelete: out.LEGAL_AND_DISPUTE.canDelete || p.canDelete,
+        canDownload: out.LEGAL_AND_DISPUTE.canDownload || p.canDownload,
+      };
+    }
+  }
+
+  return clampMatrixForRole(roleName, out);
+}
+
+/** Expands 3-pillar UI matrix into all 4 backend DB module rows (including all-false rows). */
+export function toBackendModulePermissions(role: string, matrix: PillarMatrix): ModulePermissionDto[] {
+  const clamped = clampMatrixForRole(role, matrix);
+  return [
+    { module: 'CONTRACTS', ...clamped.CONTRACTS },
+    { module: 'POWER_CONTRACTS', ...clamped.POWER_CONTRACTS },
+    { module: 'LEGAL_DOCUMENTS', ...clamped.LEGAL_AND_DISPUTE },
+    { module: 'LEGAL_CASES', ...clamped.LEGAL_AND_DISPUTE },
+  ];
+}
 
 function parseModulePerm(v: unknown): ModulePermission {
   const r = rec(v);
@@ -29,24 +156,33 @@ function parseModulePerm(v: unknown): ModulePermission {
 
 export function toAdminUser(raw: unknown): AdminUser {
   const r = rec(raw);
-  const role = toStr(r.role) ?? 'VIEWER';
+  const roleObj = typeof r.role === 'object' && r.role !== null && !Array.isArray(r.role) ? rec(r.role) : null;
+  const role = (roleObj ? toStr(roleObj.name) : toStr(r.role)) ?? 'VIEWER';
+  const roleId = toStr(r.roleId) ?? (roleObj ? toStr(roleObj.id) : null);
+  const roleTitle = toStr(r.roleTitle) ?? (roleObj ? toStr(roleObj.title) : null);
 
   // Parse permissionsByModule
   let permissionsByModule: Record<string, ModulePermission> | undefined;
-  if (r.permissionsByModule && typeof r.permissionsByModule === 'object') {
+  if (r.permissionsByModule && typeof r.permissionsByModule === 'object' && !Array.isArray(r.permissionsByModule)) {
     permissionsByModule = {};
     for (const [k, v] of Object.entries(r.permissionsByModule as Record<string, unknown>)) {
       permissionsByModule[k.toUpperCase()] = parseModulePerm(v);
     }
   }
 
-  // Parse modulePermissions array
+  // Parse user-specific modulePermissions array
+  const rawModulePerms = Array.isArray(r.modulePermissions)
+    ? r.modulePermissions
+    : Array.isArray(r.userModulePermissions)
+      ? r.userModulePermissions
+      : null;
+
   let modulePermissions: ModulePermissionDto[] | undefined;
-  if (Array.isArray(r.modulePermissions)) {
-    modulePermissions = r.modulePermissions.map((item) => {
+  if (rawModulePerms) {
+    modulePermissions = rawModulePerms.map((item) => {
       const it = rec(item);
       return {
-        module: toStr(it.module) ?? '',
+        module: (toStr(it.module) ?? '').toUpperCase(),
         ...parseModulePerm(it),
       };
     });
@@ -64,8 +200,8 @@ export function toAdminUser(raw: unknown): AdminUser {
     unit: toStr(r.unit),
     position: toStr(r.position),
     role,
-    roleId: toStr(r.roleId),
-    roleTitle: toStr(r.roleTitle),
+    roleId,
+    roleTitle,
     canView: r.canView === true,
     canUpload: r.canUpload === true,
     canEdit: r.canEdit === true,
@@ -92,27 +228,41 @@ export function toHrmEmployee(raw: unknown, requestedCode = ''): HrmEmployee {
   };
 }
 
-/** Form fields an HRM profile can fill; empty values and unknown divisions are skipped. */
+/** Form fields an HRM profile can fill; empty values are skipped. */
 export function hrmToFormPatch(
   e: HrmEmployee,
 ): Partial<Pick<UserFormValues, 'fullName' | 'department' | 'division' | 'email' | 'phone'>> {
   const out: Partial<Pick<UserFormValues, 'fullName' | 'department' | 'division' | 'email' | 'phone'>> = {};
   if (e.fullName) out.fullName = e.fullName;
   if (e.department) out.department = e.department;
-  if (e.division && (DIVISIONS as readonly string[]).includes(e.division)) out.division = e.division;
+  if (e.division) out.division = e.division;
   if (e.email) out.email = e.email;
   if (e.phone) out.phone = e.phone;
   return out;
 }
 
-/** ADMIN and MAIN_USER hold full permissions */
+/** Only ADMIN holds full permissions automatically under RBAC v2. */
 export function impliesAllPermissions(r: string): boolean {
-  return r === 'ADMIN' || r === 'MAIN_USER';
+  return r === 'ADMIN';
+}
+
+/** Returns true when a non-ADMIN user has explicit user-specific module permission overrides. */
+export function hasCustomPermissionOverride(u: Pick<AdminUser, 'role' | 'modulePermissions'>): boolean {
+  return u.role !== 'ADMIN' && Array.isArray(u.modulePermissions) && u.modulePermissions.length > 0;
 }
 
 export function resolveFlags(r: string, flags: PermissionFlags): PermissionFlags {
   if (impliesAllPermissions(r)) {
-    return { canView: true, canUpload: true, canEdit: true, canDelete: true, canDownload: true };
+    return fullPerm();
+  }
+  if (r === 'DEPARTMENT_HEAD') {
+    return {
+      canView: flags.canView,
+      canUpload: false,
+      canEdit: false,
+      canDelete: false,
+      canDownload: flags.canDownload,
+    };
   }
   return {
     canView: flags.canView,
@@ -123,33 +273,20 @@ export function resolveFlags(r: string, flags: PermissionFlags): PermissionFlags
   };
 }
 
-export function toCreatePayload(values: UserFormValues): UserCreatePayload {
-  const legal = values.modulePermissions.LEGAL_AND_DISPUTE;
-  const candidates: ModulePermissionDto[] = [
-    { module: 'CONTRACTS', ...values.modulePermissions.CONTRACTS },
-    { module: 'POWER_CONTRACTS', ...values.modulePermissions.POWER_CONTRACTS },
-    { module: 'LEGAL_DOCUMENTS', ...legal },
-    { module: 'LEGAL_CASES', ...legal },
-  ];
-
-  // Include only modules that have at least one permission granted
-  const modulePermissions = candidates.filter(
-    (m) => m.canView || m.canUpload || m.canEdit || m.canDelete || m.canDownload,
-  );
-
-  const anyCanView = modulePermissions.some((m) => m.canView);
-  const anyCanUpload = modulePermissions.some((m) => m.canUpload);
-  const anyCanEdit = modulePermissions.some((m) => m.canEdit);
-  const anyCanDelete = modulePermissions.some((m) => m.canDelete);
-  const anyCanDownload = modulePermissions.some((m) => m.canDownload);
-
-  const flags = resolveFlags(values.role, {
-    canView: anyCanView || values.canView,
-    canUpload: anyCanUpload || values.canUpload,
-    canEdit: anyCanEdit || values.canEdit,
-    canDelete: anyCanDelete || values.canDelete,
-    canDownload: anyCanDownload || values.canDownload,
+function summarizeFlagsFromMatrix(role: string, matrix: PillarMatrix): PermissionFlags {
+  const clamped = clampMatrixForRole(role, matrix);
+  const rows = [clamped.CONTRACTS, clamped.POWER_CONTRACTS, clamped.LEGAL_AND_DISPUTE];
+  return resolveFlags(role, {
+    canView: rows.some((m) => m.canView),
+    canUpload: rows.some((m) => m.canUpload),
+    canEdit: rows.some((m) => m.canEdit),
+    canDelete: rows.some((m) => m.canDelete),
+    canDownload: rows.some((m) => m.canDownload),
   });
+}
+
+export function toCreatePayload(values: UserFormValues): UserCreatePayload {
+  const flags = summarizeFlagsFromMatrix(values.role, values.modulePermissions);
 
   const out: UserCreatePayload = {
     employeeCode: values.employeeCode.trim(),
@@ -159,44 +296,49 @@ export function toCreatePayload(values: UserFormValues): UserCreatePayload {
     canEdit: flags.canEdit,
     canDelete: flags.canDelete,
     canDownload: flags.canDownload,
-    modulePermissions,
   };
+
+  const roleId = values.roleId?.trim();
+  if (roleId) {
+    out.roleId = roleId;
+  }
 
   const division = values.division?.trim();
   if (division && division !== '__none__') {
     out.division = division;
   }
 
+  const department = values.department?.trim();
+  if (department) {
+    out.department = department;
+  }
+
+  const fullName = values.fullName?.trim();
+  if (fullName) {
+    out.fullName = fullName;
+  }
+
+  const email = values.email?.trim();
+  if (email) {
+    out.email = email;
+  }
+
+  const phone = values.phone?.trim();
+  if (phone) {
+    out.phone = phone;
+  }
+
+  // Only send modulePermissions when user-specific override is enabled for non-ADMIN
+  if (values.role !== 'ADMIN' && values.useCustomPermissions) {
+    out.modulePermissions = toBackendModulePermissions(values.role, values.modulePermissions);
+  }
+
   return out;
 }
 
-/** Only the fields that differ from the stored user (UpdateUserDto). */
+/** Builds UpdateUserDto with roleId, optional org fields, and override/clear modulePermissions. */
 export function diffUserUpdate(values: UserFormValues, prev: AdminUser): UserUpdatePayload {
-  const legal = values.modulePermissions.LEGAL_AND_DISPUTE;
-  const candidates: ModulePermissionDto[] = [
-    { module: 'CONTRACTS', ...values.modulePermissions.CONTRACTS },
-    { module: 'POWER_CONTRACTS', ...values.modulePermissions.POWER_CONTRACTS },
-    { module: 'LEGAL_DOCUMENTS', ...legal },
-    { module: 'LEGAL_CASES', ...legal },
-  ];
-
-  const modulePermissions = candidates.filter(
-    (m) => m.canView || m.canUpload || m.canEdit || m.canDelete || m.canDownload,
-  );
-
-  const anyCanView = modulePermissions.some((m) => m.canView);
-  const anyCanUpload = modulePermissions.some((m) => m.canUpload);
-  const anyCanEdit = modulePermissions.some((m) => m.canEdit);
-  const anyCanDelete = modulePermissions.some((m) => m.canDelete);
-  const anyCanDownload = modulePermissions.some((m) => m.canDownload);
-
-  const flags = resolveFlags(values.role, {
-    canView: anyCanView || values.canView,
-    canUpload: anyCanUpload || values.canUpload,
-    canEdit: anyCanEdit || values.canEdit,
-    canDelete: anyCanDelete || values.canDelete,
-    canDownload: anyCanDownload || values.canDownload,
-  });
+  const flags = summarizeFlagsFromMatrix(values.role, values.modulePermissions);
 
   const out: UserUpdatePayload = {
     role: values.role,
@@ -206,12 +348,25 @@ export function diffUserUpdate(values: UserFormValues, prev: AdminUser): UserUpd
     canEdit: flags.canEdit,
     canDelete: flags.canDelete,
     canDownload: flags.canDownload,
-    modulePermissions,
+    modulePermissions:
+      values.role !== 'ADMIN' && values.useCustomPermissions
+        ? toBackendModulePermissions(values.role, values.modulePermissions)
+        : [],
   };
+
+  const roleId = values.roleId?.trim();
+  if (roleId) {
+    out.roleId = roleId;
+  }
 
   const division = values.division?.trim();
   if (division && division !== '__none__' && division !== (prev.division ?? '')) {
     out.division = division;
+  }
+
+  const department = values.department?.trim();
+  if (department && department !== (prev.department ?? '')) {
+    out.department = department;
   }
 
   return out;
@@ -220,16 +375,41 @@ export function diffUserUpdate(values: UserFormValues, prev: AdminUser): UserUpd
 export function permissionSummary(u: AdminUser): string {
   if (impliesAllPermissions(u.role)) return lo.users.permissionAll;
 
-  if (u.permissionsByModule) {
+  if (u.permissionsByModule && Object.keys(u.permissionsByModule).length > 0) {
     const activePillars: string[] = [];
-    if (u.permissionsByModule.CONTRACTS?.canView) activePillars.push('ສັນຍາທົ່ວໄປ');
-    if (u.permissionsByModule.POWER_CONTRACTS?.canView) activePillars.push('ສັນຍາໄຟຟ້າ');
-    if (u.permissionsByModule.LEGAL_AND_DISPUTE?.canView || u.permissionsByModule.LEGAL_DOCUMENTS?.canView || u.permissionsByModule.LEGAL_CASES?.canView) {
-      activePillars.push('ນິຕິກຳ/ຄະດີ');
+    if (u.permissionsByModule.CONTRACTS?.canView) {
+      activePillars.push(lo.users.pillarShort.CONTRACTS);
     }
-    if (activePillars.length > 0) {
-      return activePillars.join(', ');
+    if (u.permissionsByModule.POWER_CONTRACTS?.canView) {
+      activePillars.push(lo.users.pillarShort.POWER_CONTRACTS);
     }
+    if (
+      u.permissionsByModule.LEGAL_AND_DISPUTE?.canView ||
+      u.permissionsByModule.LEGAL_DOCUMENTS?.canView ||
+      u.permissionsByModule.LEGAL_CASES?.canView
+    ) {
+      activePillars.push(lo.users.pillarShort.LEGAL_AND_DISPUTE);
+    }
+    return activePillars.length > 0 ? activePillars.join(', ') : lo.users.permissionNone;
+  }
+
+  if (Array.isArray(u.modulePermissions) && u.modulePermissions.length > 0) {
+    const activePillars: string[] = [];
+    const byMod = new Map(u.modulePermissions.map((m) => [m.module.toUpperCase(), m]));
+    if (byMod.get('CONTRACTS')?.canView) {
+      activePillars.push(lo.users.pillarShort.CONTRACTS);
+    }
+    if (byMod.get('POWER_CONTRACTS')?.canView) {
+      activePillars.push(lo.users.pillarShort.POWER_CONTRACTS);
+    }
+    if (
+      byMod.get('LEGAL_AND_DISPUTE')?.canView ||
+      byMod.get('LEGAL_DOCUMENTS')?.canView ||
+      byMod.get('LEGAL_CASES')?.canView
+    ) {
+      activePillars.push(lo.users.pillarShort.LEGAL_AND_DISPUTE);
+    }
+    return activePillars.length > 0 ? activePillars.join(', ') : lo.users.permissionNone;
   }
 
   const parts = PERMISSION_KEYS.filter((k) => u[k]).map((k) => lo.users.permissions[k]);
