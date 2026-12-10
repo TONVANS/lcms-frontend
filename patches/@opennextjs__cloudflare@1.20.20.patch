@@ -1,0 +1,49 @@
+diff --git a/dist/cli/build/bundle-server.js b/dist/cli/build/bundle-server.js
+index 1111111111111111111111111111111111111111..2222222222222222222222222222222222222222 100644
+--- a/dist/cli/build/bundle-server.js
++++ b/dist/cli/build/bundle-server.js
+@@ -43,6 +43,7 @@ const optionalDependencies = [
+     "probe-image-size",
+     // `server.edge` is not available in react-dom@18
+     "react-dom/server.edge",
++    "\\./lib/native-route\\.external",
+ ];
+ /**
+  * Imports left external in the server bundle.
+@@ -64,6 +65,7 @@ export const serverExternals = ["./middleware/handler.mjs", "cloudflare:*"];
+ export function getShimAliases(shimsDir, useOg) {
+     const shim = (name) => path.join(shimsDir, `${name}.js`);
+     return {
++        sharp: shim("empty"),
+         // When @vercel/og is not used, alias the edge entry to a throwing shim so the
+         // dynamic `import("next/dist/compiled/@vercel/og/index.edge.js")` call site
+         // emitted by Next.js does not drag the library (~800 KiB) and its
+diff --git a/dist/cli/build/patches/plugins/next-server.js b/dist/cli/build/patches/plugins/next-server.js
+index 3333333333333333333333333333333333333333..4444444444444444444444444444444444444444 100644
+--- a/dist/cli/build/patches/plugins/next-server.js
++++ b/dist/cli/build/patches/plugins/next-server.js
+@@ -30,6 +30,7 @@ export function patchNextServer(updater, buildOpts) {
+                 // The middleware is run by OpenNext, outside of `NextNodeServer`
+                 contents = patchCode(contents, disableNodeMiddlewareRule);
+                 contents = patchCode(contents, disableMiddlewareConfigRule);
++                contents = patchCode(contents, disableMiddlewareManifestRule);
+                 contents = patchCode(contents, attachRequestMetaRule);
+                 return contents;
+             },
+@@ -65,6 +66,16 @@ fix: |-
+     // patched by open next
+   }
+ `;
++export const disableMiddlewareManifestRule = `
++rule:
++  pattern:
++    selector: method_definition
++    context: "class { getMiddlewareManifest($$$PARAMS) { $$$_ } }"
++fix: |-
++  getMiddlewareManifest($$$PARAMS) {
++    return null;
++  }
++`;
+ export const buildIdRule = `
+ rule:
+   pattern:

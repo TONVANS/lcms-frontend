@@ -1,0 +1,23 @@
+diff --git a/dist/build/copyTracedFiles.js b/dist/build/copyTracedFiles.js
+index 1111111111111111111111111111111111111111..2222222222222222222222222222222222222222 100644
+--- a/dist/build/copyTracedFiles.js
++++ b/dist/build/copyTracedFiles.js
+@@ -239,7 +239,17 @@
+                 symlinkSync(symlink, to);
+             }
+             catch (e) {
+-                if (e.code !== "EEXIST") {
++                if (e.code === "EPERM" || e.code === "EACCES") {
++                    try {
++                        symlinkSync(path.resolve(path.dirname(to), symlink), to, "junction");
++                    } catch {
++                        try {
++                            cpSync(from, to, { recursive: true, dereference: true });
++                        } catch (cpErr) {
++                            logger.debug("Error copying fallback file/dir:", cpErr);
++                        }
++                    }
++                } else if (e.code !== "EEXIST") {
+                     throw e;
+                 }
+             }
