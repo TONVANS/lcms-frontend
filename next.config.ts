@@ -1,6 +1,16 @@
 import type { NextConfig } from "next";
+import {
+  DEFAULT_API_BASE_URL,
+  readWranglerApiBaseUrl,
+  resolveBuildApiBaseUrl,
+} from "./src/config/wrangler-env";
 
-const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "https://likely-ecology-refused-letters.trycloudflare.com/api";
+const wranglerApiBaseUrl = readWranglerApiBaseUrl();
+const apiBaseUrl = resolveBuildApiBaseUrl({
+  env: process.env,
+  wranglerApiBaseUrl,
+  fallback: DEFAULT_API_BASE_URL,
+});
 let apiOrigin = "";
 try {
   apiOrigin = new URL(apiBaseUrl).origin;
@@ -57,6 +67,9 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   /* config options here */
+  env: {
+    NEXT_PUBLIC_API_BASE_URL: apiBaseUrl,
+  },
   images: {
     unoptimized: true,
   },
