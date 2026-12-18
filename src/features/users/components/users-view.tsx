@@ -1,6 +1,6 @@
 'use client';
 
-import { KeyRound, Pencil, Plus, Trash2 } from 'lucide-react';
+import { KeyRound, Lock, Pencil, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/layout/page-header';
@@ -8,8 +8,10 @@ import { AlertBanner } from '@/components/shared/alert-banner';
 import { ConfirmDialog } from '@/components/shared/confirm-dialog';
 import { DataTable, type DataTableColumn } from '@/components/shared/data-table';
 import { FilterChips } from '@/components/shared/filter-chips';
+import { ModuleAccessPills } from '@/components/shared/permission-matrix';
 import { SearchInput } from '@/components/shared/search-input';
 import { StatusBadge } from '@/components/shared/status-badge';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -93,69 +95,101 @@ export function UsersView() {
         const fetched = await rolesService.list();
         if (fetched.length > 0) setRoles(fetched);
       } catch {
-        // Fallback
+        // Fallback to static USER_ROLES options
       }
     })();
   }, []);
 
   const refresh = () => void useUsersListStore.getState().fetch();
+  const hasFilters = Boolean(query.q) || Boolean(query.role) || query.isActive !== undefined;
 
   const columns = useMemo<DataTableColumn<AdminUser>[]>(
     () => [
       {
         id: 'user',
         header: L.columns.user,
-        className: 'min-w-52 whitespace-normal',
-        cell: (u) => (
-          <>
-            <span className="font-medium text-(--text-strong) tabular-nums">{u.employeeCode ?? '—'}</span>
-            <span className="mt-0.5 block text-xs text-(--text-secondary)">{u.fullName}</span>
-          </>
-        ),
+        className: 'min-w-56 whitespace-normal',
+        cell: (u) => {
+          const initial = Array.from(u.fullName || u.employeeCode || '?')[0] ?? '?';
+          return (
+            <div className="flex items-center gap-3">
+              <Avatar className="size-9 shrink-0 border border-(--border-subtle)">
+                <AvatarFallback className="bg-[image:var(--primary-gradient)] text-xs font-semibold text-white">
+                  {initial}
+                </AvatarFallback>
+              </Avatar>
+              <div className="min-w-0">
+                <span className="block truncate font-semibold text-(--text-strong)">
+                  {u.fullName || '—'}
+                </span>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-(--text-muted)">
+                  <span className="font-mono tabular-nums">{u.employeeCode ?? '—'}</span>
+                  {u.division ? (
+                    <span className="truncate lg:hidden">· {u.division}</span>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          );
+        },
       },
       {
         id: 'division',
         header: L.columns.division,
-        className: 'hidden min-w-40 whitespace-normal lg:table-cell',
-        cell: (u) => <span className="text-xs text-(--text-secondary)">{u.division ?? '—'}</span>,
+        className: 'hidden min-w-44 whitespace-normal lg:table-cell',
+        cell: (u) => (
+          <div>
+            <span className="block text-xs font-medium text-(--text-secondary)">
+              {u.division ?? '—'}
+            </span>
+            {u.department ? (
+              <span className="mt-0.5 block text-[11px] text-(--text-muted)">{u.department}</span>
+            ) : null}
+          </div>
+        ),
       },
       {
         id: 'role',
         header: L.columns.role,
+        className: 'min-w-36 whitespace-normal',
         cell: (u) => (
           <div>
-            <span className="text-xs font-medium text-(--text-strong)">
+            <span className="text-xs font-semibold text-(--text-strong)">
               {u.roleTitle || lo.roles[u.role] || u.role}
             </span>
-            {u.roleTitle && u.roleTitle !== u.role ? (
-              <span className="block text-[10px] text-(--text-muted)">{u.role}</span>
-            ) : null}
+            <span className="mt-0.5 block font-mono text-[10px] text-(--text-muted)">{u.role}</span>
           </div>
         ),
       },
       {
         id: 'permissions',
         header: L.columns.permissions,
-        className: 'hidden min-w-44 whitespace-normal md:table-cell',
+        className: 'hidden min-w-56 whitespace-normal md:table-cell',
         cell: (u) => {
           if (impliesAllPermissions(u.role)) {
-            return (
-              <span className="inline-flex items-center rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
-                {lo.users.permissionAll}
-              </span>
-            );
+            return <ModuleAccessPills role={u.role} />;
           }
           const isOverride = hasCustomPermissionOverride(u);
           return (
-            <div className="flex flex-col items-start gap-1">
-              <span className="text-xs text-(--text-secondary)">{permissionSummary(u)}</span>
+            <div className="flex flex-col items-start gap-1.5">
+              <ModuleAccessPills
+                role={u.role}
+                permissionsByModule={u.permissionsByModule}
+                modulePermissions={u.modulePermissions}
+                fallbackLabel={permissionSummary(u)}
+              />
               <span
                 className={
                   isOverride
-                    ? 'inline-flex items-center rounded-md border border-amber-400/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300'
-                    : 'inline-flex items-center rounded-md border border-sky-400/25 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-300'
+                    ? 'inline-flex items-center gap-1 rounded-full border border-amber-600/30 bg-amber-500/12 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-400/30 dark:bg-amber-500/12 dark:text-amber-300'
+                    : 'inline-flex items-center gap-1 rounded-full border border-sky-600/25 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-800 dark:border-sky-400/25 dark:bg-sky-500/10 dark:text-sky-300'
                 }
               >
+                {isOverride ? (
+                  <SlidersHorizontal className="size-2.5" aria-hidden="true" />
+                ) : (
+                  <Lock className="size-2.5" aria-hidden="true" />
+                )}
                 {isOverride ? lo.users.overrideBadge : lo.users.inheritedBadge}
               </span>
             </div>
@@ -165,7 +199,12 @@ export function UsersView() {
       {
         id: 'status',
         header: L.columns.status,
-        cell: (u) => <StatusBadge tone={u.isActive ? 'emerald' : 'slate'} label={u.isActive ? L.active : L.inactive} />,
+        cell: (u) => (
+          <StatusBadge
+            tone={u.isActive ? 'emerald' : 'slate'}
+            label={u.isActive ? L.active : L.inactive}
+          />
+        ),
       },
       {
         id: 'actions',
@@ -175,6 +214,7 @@ export function UsersView() {
             <Button
               variant="ghost"
               size="icon"
+              title={L.edit}
               aria-label={`${L.edit} ${u.fullName}`}
               onClick={() => {
                 setEditing(u);
@@ -190,12 +230,16 @@ export function UsersView() {
               aria-label={`${L.resetPassword} ${u.fullName}`}
               onClick={() => setToResetPassword(u)}
             >
-              <KeyRound aria-hidden="true" className="size-4 text-amber-500/80 hover:text-amber-400" />
+              <KeyRound
+                aria-hidden="true"
+                className="size-4 text-amber-600 dark:text-amber-400"
+              />
             </Button>
             {me && u.id === me.id ? null : (
               <Button
                 variant="ghost"
                 size="icon"
+                title={L.delete}
                 aria-label={`${L.delete} ${u.fullName}`}
                 onClick={() => setToDelete(u)}
                 className="text-destructive hover:bg-destructive/10"
@@ -226,7 +270,9 @@ export function UsersView() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
+        eyebrow={lo.admin.section}
         title={L.title}
+        meta={status === 'ready' || total > 0 ? L.totalCount(total) : undefined}
         actions={
           <Button
             onClick={() => {
@@ -240,7 +286,7 @@ export function UsersView() {
         }
       />
 
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-(--border-glass) bg-(--surface-glass) p-4 shadow-(--shadow-card) backdrop-blur-md sm:p-5">
+      <div className="glass flex flex-wrap items-center gap-3 rounded-2xl p-4 sm:p-5">
         <DebouncedSearch value={query.q} onCommit={(q) => setQuery({ q })} />
         <div className="w-full sm:w-56">
           <Label htmlFor="user-role-filter" className="sr-only">
@@ -255,19 +301,17 @@ export function UsersView() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL}>{L.allRoles}</SelectItem>
-              {roles.length > 0 ? (
-                roles.map((r) => (
-                  <SelectItem key={r.id} value={r.name}>
-                    {r.title || r.name}
-                  </SelectItem>
-                ))
-              ) : (
-                USER_ROLES.map((r) => (
-                  <SelectItem key={r} value={r}>
-                    {lo.roles[r] ?? r}
-                  </SelectItem>
-                ))
-              )}
+              {roles.length > 0
+                ? roles.map((r) => (
+                    <SelectItem key={r.id} value={r.name}>
+                      {r.title || r.name}
+                    </SelectItem>
+                  ))
+                : USER_ROLES.map((r) => (
+                    <SelectItem key={r} value={r}>
+                      {lo.roles[r] ?? r}
+                    </SelectItem>
+                  ))}
             </SelectContent>
           </Select>
         </div>
@@ -281,6 +325,18 @@ export function UsersView() {
             { value: 'inactive', label: L.inactive },
           ]}
         />
+        {hasFilters ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setQuery({ q: undefined, role: undefined, isActive: undefined })}
+            className="ml-auto gap-1.5 text-xs text-(--text-muted)"
+          >
+            <X className="size-3.5" aria-hidden="true" />
+            {L.clearFilters}
+          </Button>
+        ) : null}
       </div>
 
       {status === 'error' ? (

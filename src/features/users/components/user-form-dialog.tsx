@@ -2,28 +2,20 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
-  Check,
-  CheckCheck,
-  Download,
-  Eye,
-  FilePlus2,
-  FileText,
+  Building2,
+  CheckCircle2,
   Loader2,
   Lock,
-  Pencil,
-  RotateCcw,
-  Scale,
   Search,
-  Shield,
   SlidersHorizontal,
-  Trash2,
+  UserCheck,
   UserPlus,
-  Zap,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { AlertBanner } from '@/components/shared/alert-banner';
+import { PermissionMatrix, type PillarMatrixMap } from '@/components/shared/permission-matrix';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -42,18 +34,10 @@ import { useReturnFocus } from '@/hooks/use-return-focus';
 import { normalizeError, toUserMessage } from '@/lib/api/errors';
 import { lo } from '@/lib/i18n/lo';
 import { cn } from '@/lib/utils/cn';
-import {
-  PILLAR_MODULES,
-  type CoreModuleKey,
-  type ModulePermission,
-  type PermissionActionKey,
-} from '@/types/domain';
 import { usersService } from '../api/users.service';
 import {
   clampMatrixForRole,
   diffUserUpdate,
-  emptyPillarMatrix,
-  fullPillarMatrix,
   hrmToFormPatch,
   rolePermissionsToMatrix,
   toCreatePayload,
@@ -65,26 +49,10 @@ import {
   userEditSchema,
   type UserFormValues,
 } from '../schemas/user.schema';
-import { DIVISIONS, PERMISSION_KEYS, USER_ROLES, type AdminUser } from '../types';
+import { DIVISIONS, USER_ROLES, type AdminUser } from '../types';
 
 const F = lo.users.form;
 const NO_DIVISION = '__none__';
-
-const PILLAR_ICONS: Record<CoreModuleKey, typeof FileText> = {
-  CONTRACTS: FileText,
-  POWER_CONTRACTS: Zap,
-  LEGAL_AND_DISPUTE: Scale,
-};
-
-const ACTION_ICONS: Record<PermissionActionKey, typeof Eye> = {
-  canView: Eye,
-  canUpload: FilePlus2,
-  canEdit: Pencil,
-  canDelete: Trash2,
-  canDownload: Download,
-};
-
-const DEPT_HEAD_EDITABLE_KEYS: readonly PermissionActionKey[] = ['canView', 'canDownload'];
 
 export interface UserFormDialogProps {
   open: boolean;
@@ -92,6 +60,15 @@ export interface UserFormDialogProps {
   /** Present = edit mode. */
   user?: AdminUser;
   onSaved: (u: AdminUser) => void;
+}
+
+function SectionHeading({ icon: Icon, title }: { icon: typeof UserCheck; title: string }) {
+  return (
+    <div className="flex items-center gap-2 border-b border-(--border-subtle) pb-2">
+      <Icon className="size-3.5 shrink-0 text-(--gold)" aria-hidden="true" />
+      <h3 className="text-xs font-semibold tracking-wide text-(--text-strong)">{title}</h3>
+    </div>
+  );
 }
 
 function Field({
@@ -247,7 +224,6 @@ function FormBody({
   useEffect(() => registerBusy(isSubmitting), [isSubmitting, registerBusy]);
 
   const isAdminRole = currentRole === 'ADMIN';
-  const isDeptHead = currentRole === 'DEPARTMENT_HEAD';
   const matrixEditable = !isAdminRole && Boolean(useCustomPermissions) && !loadingDetail;
 
   const matchedRole = useMemo(
@@ -264,13 +240,6 @@ function FormBody({
     }
     return base;
   }, [currentDivision]);
-
-  // Calculate total checked permissions count
-  const activeCount = PILLAR_MODULES.reduce((total, p) => {
-    const row = modulePermissions?.[p.key];
-    if (!row) return total;
-    return total + PERMISSION_KEYS.filter((k) => row[k]).length;
-  }, 0);
 
   const lookup = async () => {
     const code = getValues('employeeCode').trim();
@@ -322,69 +291,12 @@ function FormBody({
     }
   };
 
-  const setAllPillars = (checked: boolean) => {
+  const handleMatrixChange = (next: PillarMatrixMap) => {
     if (!matrixEditable) return;
-    const raw = checked ? fullPillarMatrix() : emptyPillarMatrix();
-    setValue('modulePermissions', clampMatrixForRole(currentRole, raw), {
+    setValue('modulePermissions', clampMatrixForRole(currentRole, next), {
       shouldDirty: true,
       shouldValidate: true,
     });
-  };
-
-  const toggleRow = (pKey: CoreModuleKey) => {
-    if (!matrixEditable) return;
-    const row = modulePermissions?.[pKey];
-    const editableKeys = isDeptHead ? DEPT_HEAD_EDITABLE_KEYS : PERMISSION_KEYS;
-    const allChecked = editableKeys.every((k) => row?.[k]);
-    const next = !allChecked;
-    const nextRow: ModulePermission = isDeptHead
-      ? {
-          canView: next,
-          canUpload: false,
-          canEdit: false,
-          canDelete: false,
-          canDownload: next,
-        }
-      : {
-          canView: next,
-          canUpload: next,
-          canEdit: next,
-          canDelete: next,
-          canDownload: next,
-        };
-    setValue(`modulePermissions.${pKey}`, nextRow, { shouldDirty: true, shouldValidate: true });
-  };
-
-  const handleActionToggle = (pKey: CoreModuleKey, action: PermissionActionKey, nextChecked: boolean) => {
-    if (!matrixEditable) return;
-    if (isDeptHead && (action === 'canUpload' || action === 'canEdit' || action === 'canDelete')) {
-      return;
-    }
-
-    const current = modulePermissions?.[pKey] ?? {
-      canView: false,
-      canUpload: false,
-      canEdit: false,
-      canDelete: false,
-      canDownload: false,
-    };
-
-    const updated = { ...current, [action]: nextChecked };
-
-    // Smart UX Rules:
-    // 1) Enabling upload, edit, delete or download automatically enables canView
-    if (nextChecked && action !== 'canView') {
-      updated.canView = true;
-    }
-    // 2) Disabling canView automatically disables the other 4 actions
-    if (!nextChecked && action === 'canView') {
-      updated.canUpload = false;
-      updated.canEdit = false;
-      updated.canDelete = false;
-      updated.canDownload = false;
-    }
-
-    setValue(`modulePermissions.${pKey}`, updated, { shouldDirty: true, shouldValidate: true });
   };
 
   const onValid = async (values: UserFormValues) => {
@@ -411,6 +323,72 @@ function FormBody({
     }
   };
 
+  const overrideBadge = !isAdminRole ? (
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap',
+        useCustomPermissions
+          ? 'border-amber-600/35 bg-amber-500/12 text-amber-800 dark:border-amber-400/40 dark:bg-amber-500/15 dark:text-amber-300'
+          : 'border-sky-600/30 bg-sky-500/10 text-sky-800 dark:border-sky-400/30 dark:bg-sky-500/10 dark:text-sky-300',
+      )}
+    >
+      {useCustomPermissions ? (
+        <SlidersHorizontal className="size-3" aria-hidden="true" />
+      ) : (
+        <Lock className="size-3" aria-hidden="true" />
+      )}
+      {useCustomPermissions ? lo.users.overrideBadge : lo.users.inheritedBadge}
+    </span>
+  ) : null;
+
+  const matrixTopSlot = (
+    <>
+      {loadingDetail ? (
+        <div className="flex items-center gap-2 rounded-xl border border-(--border-subtle) bg-(--surface-glass) px-3.5 py-2.5 text-xs text-(--text-secondary)">
+          <Loader2 className="size-4 animate-spin text-(--gold)" aria-hidden="true" />
+          <span>{lo.users.loadingDetail}</span>
+        </div>
+      ) : null}
+
+      {!isAdminRole ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-(--border-subtle) bg-(--surface-glass) px-3.5 py-3">
+          <div className="min-w-0 flex-1">
+            <span id="user-override-label" className="block text-xs font-semibold text-(--text-strong)">
+              {lo.users.overrideToggle}
+            </span>
+            <span className="mt-0.5 block text-[11px] text-(--text-muted)">
+              {useCustomPermissions ? lo.users.overrideEnabledHint : lo.users.overrideInheritedHint}
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={Boolean(useCustomPermissions)}
+            aria-labelledby="user-override-label"
+            disabled={loadingDetail}
+            onClick={() => handleOverrideToggle(!useCustomPermissions)}
+            className={cn(
+              'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150',
+              'focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)',
+              'disabled:cursor-not-allowed disabled:opacity-50',
+              useCustomPermissions
+                ? 'border-(--gold)/60 bg-(--gold)'
+                : 'border-(--border) bg-(--muted) dark:border-white/20 dark:bg-white/15',
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                'pointer-events-none inline-block size-4.5 rounded-full bg-white shadow-sm transition-transform duration-150',
+                useCustomPermissions ? 'translate-x-5.5' : 'translate-x-0.5',
+              )}
+            />
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+
   return (
     <form
       noValidate
@@ -420,366 +398,166 @@ function FormBody({
       }}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <div className="flex-1 space-y-5 overflow-y-auto px-6 py-6 sm:px-8">
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-4">
-          <Field
-            id="user-employeeCode"
-            label={F.employeeCode}
-            required={!editing}
-            error={errors.employeeCode?.message}
-          >
-            <div className="flex gap-2">
-              <Input
-                id="user-employeeCode"
-                disabled={editing}
-                aria-invalid={Boolean(errors.employeeCode)}
-                aria-describedby={errors.employeeCode ? 'user-employeeCode-error' : undefined}
-                autoComplete="off"
-                {...register('employeeCode')}
-              />
-              {editing ? null : (
-                <Button type="button" variant="secondary" onClick={() => void lookup()} disabled={looking}>
-                  {looking ? (
-                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Search aria-hidden="true" />
-                  )}
-                  {looking ? F.hrmLooking : F.hrmLookup}
-                </Button>
-              )}
-            </div>
-          </Field>
-          <Field id="user-fullName" label={F.fullName} error={errors.fullName?.message}>
-            <Input id="user-fullName" disabled={editing} {...register('fullName')} />
-          </Field>
-        </div>
-
-        {hrmNotice === 'failed' ? <AlertBanner tone="amber" title={F.hrmFailed} /> : null}
-        {hrmNotice === 'filled' ? (
-          <p role="status" className="text-xs text-(--text-secondary)">
-            {F.hrmFilled}
-          </p>
-        ) : null}
-
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-4">
-          <Field id="user-department" label={F.department} error={errors.department?.message}>
-            <Input id="user-department" {...register('department')} />
-          </Field>
-          <Field id="user-division" label={F.division} error={errors.division?.message}>
-            <Controller
-              control={control}
-              name="division"
-              render={({ field }) => (
-                <Select
-                  value={field.value || NO_DIVISION}
-                  onValueChange={(v) => field.onChange(v === NO_DIVISION ? '' : v)}
-                >
-                  <SelectTrigger id="user-division" aria-label={F.division} className="h-10 w-full">
-                    <SelectValue placeholder={F.divisionPlaceholder} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NO_DIVISION}>{F.divisionNone}</SelectItem>
-                    {divisionOptions.map((d) => (
-                      <SelectItem key={d} value={d}>
-                        {d}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            />
-          </Field>
-          <Field id="user-email" label={F.email} error={errors.email?.message}>
-            <Input id="user-email" type="email" disabled={editing} {...register('email')} />
-          </Field>
-          <Field id="user-phone" label={F.phone} error={errors.phone?.message}>
-            <Input id="user-phone" type="tel" disabled={editing} {...register('phone')} />
-          </Field>
-          <Field id="user-role" label={F.role} required error={errors.role?.message}>
-            <Controller
-              control={control}
-              name="role"
-              render={({ field }) => (
-                <Select
-                  value={field.value}
-                  onValueChange={handleRoleChange}
-                  disabled={loadingRoles && roles.length === 0}
-                >
-                  <SelectTrigger id="user-role" aria-label={F.role} className="h-10 w-full">
-                    <SelectValue placeholder={loadingRoles ? lo.users.loadingRoles : undefined} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {roles.length > 0
-                      ? roles.map((r) => (
-                          <SelectItem key={r.id} value={r.name}>
-                            <div className="flex items-center gap-2">
-                              <span>{r.title || r.name}</span>
-                              <span className="text-[11px] text-(--text-muted)">({r.name})</span>
-                            </div>
-                          </SelectItem>
-                        ))
-                      : USER_ROLES.map((r) => (
-                          <SelectItem key={r} value={r}>
-                            {lo.roles[r] ?? r}
-                          </SelectItem>
-                        ))}
-                  </SelectContent>
-                </Select>
-              )}
-            />
-          </Field>
-        </div>
-
-        {/* 3 Core Modules Permission Matrix */}
-        <fieldset className="space-y-4 rounded-2xl border border-(--border-subtle) bg-(--surface-subtle)/30 p-4 sm:p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-(--border-subtle) pb-3.5">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <Shield className="size-4 shrink-0 text-(--gold)" aria-hidden="true" />
-                <legend className="text-sm font-semibold text-(--text-strong)">
-                  {lo.users.matrixTitle}
-                </legend>
-                {!isAdminRole && (
-                  <span className="rounded-full bg-(--gold)/15 px-2 py-0.5 text-[11px] font-semibold text-(--gold)">
-                    {lo.users.matrixCount(activeCount, 15)}
-                  </span>
-                )}
-                {!isAdminRole && (
-                  <span
-                    className={cn(
-                      'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium',
-                      useCustomPermissions
-                        ? 'border-amber-400/40 bg-amber-500/15 text-amber-300'
-                        : 'border-sky-400/30 bg-sky-500/10 text-sky-300',
-                    )}
-                  >
-                    {useCustomPermissions ? (
-                      <SlidersHorizontal className="size-3" aria-hidden="true" />
-                    ) : (
-                      <Lock className="size-3" aria-hidden="true" />
-                    )}
-                    {useCustomPermissions ? lo.users.overrideBadge : lo.users.inheritedBadge}
-                  </span>
-                )}
-              </div>
-              <p className="mt-0.5 text-xs text-(--text-muted)">{lo.users.matrixDesc}</p>
-            </div>
-
-            {matrixEditable && (
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 gap-1.5 px-2.5 text-xs font-medium text-emerald-400 hover:border-emerald-500/50 hover:bg-emerald-500/10"
-                  onClick={() => setAllPillars(true)}
-                >
-                  <CheckCheck className="size-3.5" aria-hidden="true" />
-                  {lo.users.selectAll}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 gap-1.5 px-2.5 text-xs font-medium text-(--text-muted) hover:border-rose-500/50 hover:bg-rose-500/10 hover:text-rose-400"
-                  onClick={() => setAllPillars(false)}
-                >
-                  <RotateCcw className="size-3" aria-hidden="true" />
-                  {lo.users.clearAll}
-                </Button>
-              </div>
-            )}
-          </div>
-
-          {loadingDetail ? (
-            <div className="flex items-center gap-2 rounded-xl border border-(--border-subtle) bg-white/[0.02] p-3 text-xs text-(--text-secondary)">
-              <Loader2 className="size-4 animate-spin text-(--gold)" aria-hidden="true" />
-              <span>{lo.users.loadingDetail}</span>
-            </div>
-          ) : null}
-
-          {isAdminRole ? (
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-              {lo.users.adminFullAccess}
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-(--border-subtle) bg-white/[0.02] px-3.5 py-2.5">
-              <div className="min-w-0 flex-1">
-                <span id="user-override-label" className="block text-xs font-medium text-(--text-strong)">
-                  {lo.users.overrideToggle}
-                </span>
-                <span className="mt-0.5 block text-[11px] text-(--text-muted)">
-                  {useCustomPermissions ? lo.users.overrideEnabledHint : lo.users.overrideInheritedHint}
-                </span>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={Boolean(useCustomPermissions)}
-                aria-labelledby="user-override-label"
-                disabled={loadingDetail}
-                onClick={() => handleOverrideToggle(!useCustomPermissions)}
-                className={cn(
-                  'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150',
-                  'focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)',
-                  'disabled:cursor-not-allowed disabled:opacity-50',
-                  useCustomPermissions
-                    ? 'border-(--gold)/60 bg-(--gold)/80'
-                    : 'border-(--border-subtle) bg-white/10',
-                )}
-              >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'pointer-events-none inline-block size-4.5 rounded-full bg-white shadow-sm transition-transform duration-150',
-                    useCustomPermissions ? 'translate-x-5.5' : 'translate-x-0.5',
-                  )}
+      <div className="flex-1 space-y-6 overflow-y-auto px-6 py-6 sm:px-8">
+        {/* Section 1: Employee & HRM Lookup */}
+        <section className="space-y-3.5">
+          <SectionHeading icon={UserCheck} title={F.sectionEmployee} />
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-4">
+            <Field
+              id="user-employeeCode"
+              label={F.employeeCode}
+              required={!editing}
+              error={errors.employeeCode?.message}
+            >
+              <div className="flex gap-2">
+                <Input
+                  id="user-employeeCode"
+                  disabled={editing}
+                  aria-invalid={Boolean(errors.employeeCode)}
+                  aria-describedby={errors.employeeCode ? 'user-employeeCode-error' : undefined}
+                  autoComplete="off"
+                  className="font-mono"
+                  {...register('employeeCode')}
                 />
-              </button>
-            </div>
-          )}
+                {editing ? null : (
+                  <Button type="button" variant="secondary" onClick={() => void lookup()} disabled={looking}>
+                    {looking ? (
+                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Search aria-hidden="true" />
+                    )}
+                    {looking ? F.hrmLooking : F.hrmLookup}
+                  </Button>
+                )}
+              </div>
+            </Field>
+            <Field id="user-fullName" label={F.fullName} error={errors.fullName?.message}>
+              <Input id="user-fullName" disabled={editing} {...register('fullName')} />
+            </Field>
+          </div>
 
-          {isDeptHead ? (
-            <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-200">
-              {lo.users.deptHeadAudit}
-            </div>
+          {hrmNotice === 'failed' ? <AlertBanner tone="amber" title={F.hrmFailed} /> : null}
+          {hrmNotice === 'filled' ? (
+            <p
+              role="status"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-800 dark:border-emerald-400/25 dark:bg-emerald-500/12 dark:text-emerald-300"
+            >
+              <CheckCircle2 className="size-3.5 shrink-0" aria-hidden="true" />
+              {F.hrmFilled}
+            </p>
           ) : null}
 
-          <div
-            role="region"
-            aria-label={lo.users.matrixTitle}
-            tabIndex={0}
-            className={cn(
-              'overflow-x-auto rounded-lg transition-opacity duration-150 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)',
-              !isAdminRole && !useCustomPermissions && 'opacity-80',
-            )}
-          >
-            <table className="w-full min-w-[600px] border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-(--border-subtle) text-(--text-secondary)">
-                  <th className="py-2.5 pr-4 font-medium">{lo.users.matrixPillarHeader}</th>
-                  {PERMISSION_KEYS.map((k) => {
-                    const ActionIcon = ACTION_ICONS[k];
-                    return (
-                      <th key={k} className="px-2 py-2.5 text-center font-medium">
-                        <div className="flex flex-col items-center gap-1">
-                          <ActionIcon className="size-3.5 opacity-70" aria-hidden="true" />
-                          <span>{lo.users.permissions[k]}</span>
-                        </div>
-                      </th>
-                    );
-                  })}
-                  <th className="py-2.5 pl-2 text-right font-medium">{lo.users.matrixRowHeader}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-(--border-subtle)/40">
-                {PILLAR_MODULES.map((pillar) => {
-                  const pKey = pillar.key;
-                  const row = modulePermissions?.[pKey] ?? {
-                    canView: false,
-                    canUpload: false,
-                    canEdit: false,
-                    canDelete: false,
-                    canDownload: false,
-                  };
-                  const editableKeys = isDeptHead ? DEPT_HEAD_EDITABLE_KEYS : PERMISSION_KEYS;
-                  const allRow = editableKeys.every((k) => row[k]);
-                  const PillarIcon = PILLAR_ICONS[pKey] ?? FileText;
-
-                  return (
-                    <tr key={pKey} className="transition-colors hover:bg-white/[0.03]">
-                      <td className="py-3.5 pr-4">
-                        <div className="flex items-center gap-2.5">
-                          <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white/5 text-(--gold)">
-                            <PillarIcon className="size-4" aria-hidden="true" />
-                          </div>
-                          <div>
-                            <span className="block font-medium text-(--text-strong)">
-                              {lo.users.pillars[pKey] ?? pillar.label}
-                            </span>
-                            <span className="block text-[11px] text-(--text-muted)">
-                              {lo.users.pillarDivisions[pKey] ?? pillar.divisionLabel}
-                            </span>
-                          </div>
-                        </div>
-                      </td>
-
-                      {PERMISSION_KEYS.map((k) => {
-                        const isLockedByDeptHead =
-                          isDeptHead && (k === 'canUpload' || k === 'canEdit' || k === 'canDelete');
-                        const isChecked = isAdminRole || (!isLockedByDeptHead && row[k]);
-                        const isDisabled = !matrixEditable || isLockedByDeptHead;
-
-                        return (
-                          <td
-                            key={k}
-                            className={cn(
-                              'px-2 py-3.5 text-center transition-colors',
-                              !isDisabled && 'cursor-pointer hover:bg-white/[0.04]',
-                            )}
-                            onClick={() => {
-                              if (!isDisabled) {
-                                handleActionToggle(pKey, k, !row[k]);
-                              }
-                            }}
-                          >
-                            <div className="flex items-center justify-center">
-                              <Checkbox
-                                id={`user-perm-${pKey}-${k}`}
-                                checked={isChecked}
-                                disabled={isDisabled}
-                                onCheckedChange={(checked) => {
-                                  handleActionToggle(pKey, k, checked === true);
-                                }}
-                                onClick={(e) => e.stopPropagation()}
-                                aria-label={`${lo.users.pillars[pKey] ?? pillar.label} ${lo.users.permissions[k]}`}
-                              />
-                            </div>
-                          </td>
-                        );
-                      })}
-
-                      <td className="py-3.5 pl-2 text-right">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          disabled={!matrixEditable}
-                          onClick={() => toggleRow(pKey)}
-                          title={allRow ? lo.users.rowClearTitle : lo.users.rowSelectTitle}
-                          aria-label={`${allRow ? lo.users.rowClearTitle : lo.users.rowSelectTitle} ${lo.users.pillars[pKey] ?? pillar.label}`}
-                          className={cn(
-                            'h-7 px-2 text-[11px] transition-colors',
-                            allRow && 'bg-emerald-500/15 text-emerald-300 hover:bg-rose-500/15 hover:text-rose-300',
-                          )}
-                        >
-                          {allRow ? (
-                            <Check className="size-3.5" aria-hidden="true" />
-                          ) : (
-                            lo.users.rowSelectShort
-                          )}
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-4">
+            <Field id="user-email" label={F.email} error={errors.email?.message}>
+              <Input id="user-email" type="email" disabled={editing} {...register('email')} />
+            </Field>
+            <Field id="user-phone" label={F.phone} error={errors.phone?.message}>
+              <Input id="user-phone" type="tel" disabled={editing} {...register('phone')} />
+            </Field>
           </div>
-        </fieldset>
+        </section>
+
+        {/* Section 2: Organization & Role */}
+        <section className="space-y-3.5">
+          <SectionHeading icon={Building2} title={F.sectionOrgRole} />
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
+            <Field id="user-department" label={F.department} error={errors.department?.message}>
+              <Input id="user-department" {...register('department')} />
+            </Field>
+            <Field id="user-division" label={F.division} error={errors.division?.message}>
+              <Controller
+                control={control}
+                name="division"
+                render={({ field }) => (
+                  <Select
+                    value={field.value || NO_DIVISION}
+                    onValueChange={(v) => field.onChange(v === NO_DIVISION ? '' : v)}
+                  >
+                    <SelectTrigger id="user-division" aria-label={F.division} className="h-10 w-full">
+                      <SelectValue placeholder={F.divisionPlaceholder} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NO_DIVISION}>{F.divisionNone}</SelectItem>
+                      {divisionOptions.map((d) => (
+                        <SelectItem key={d} value={d}>
+                          {d}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </Field>
+            <Field id="user-role" label={F.role} required error={errors.role?.message}>
+              <Controller
+                control={control}
+                name="role"
+                render={({ field }) => (
+                  <Select
+                    value={field.value}
+                    onValueChange={handleRoleChange}
+                    disabled={loadingRoles && roles.length === 0}
+                  >
+                    <SelectTrigger id="user-role" aria-label={F.role} className="h-10 w-full">
+                      <SelectValue placeholder={loadingRoles ? lo.users.loadingRoles : undefined} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {roles.length > 0
+                        ? roles.map((r) => (
+                            <SelectItem key={r.id} value={r.name}>
+                              <div className="flex items-center gap-2">
+                                <span>{r.title || r.name}</span>
+                                <span className="font-mono text-[11px] text-(--text-muted)">
+                                  ({r.name})
+                                </span>
+                              </div>
+                            </SelectItem>
+                          ))
+                        : USER_ROLES.map((r) => (
+                            <SelectItem key={r} value={r}>
+                              {lo.roles[r] ?? r}
+                            </SelectItem>
+                          ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </Field>
+          </div>
+          {matchedRole?.description ? (
+            <p className="rounded-xl border border-(--border-subtle) bg-(--surface-inset) px-3.5 py-2 text-xs text-(--text-muted)">
+              <span className="font-semibold text-(--text-secondary)">
+                {matchedRole.title || matchedRole.name}:
+              </span>{' '}
+              {matchedRole.description}
+            </p>
+          ) : null}
+        </section>
+
+        {/* Section 3: 3 Core Modules Permission Matrix */}
+        <PermissionMatrix
+          idPrefix="user-perm"
+          value={modulePermissions}
+          onChange={handleMatrixChange}
+          roleName={currentRole}
+          disabled={!matrixEditable}
+          highlightedDivision={currentDivision}
+          headerExtra={overrideBadge}
+          topSlot={matrixTopSlot}
+        />
 
         {editing ? (
           <Controller
             control={control}
             name="isActive"
             render={({ field }) => (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5 rounded-xl border border-(--border-subtle) bg-(--surface-inset) px-3.5 py-3">
                 <Checkbox
                   id="user-isActive"
                   checked={field.value}
                   onCheckedChange={(c) => field.onChange(c === true)}
                 />
-                <Label htmlFor="user-isActive" className="text-sm">
+                <Label htmlFor="user-isActive" className="cursor-pointer text-sm font-medium text-(--text-strong)">
                   {F.isActive}
                 </Label>
               </div>
@@ -789,7 +567,7 @@ function FormBody({
 
         {banner ? <AlertBanner tone="rose" title={banner} /> : null}
       </div>
-      <DialogFooter className="mx-0 mb-0 flex shrink-0 items-center justify-between border-t border-(--border-subtle) bg-white/[0.02] px-6 py-4 sm:px-8">
+      <DialogFooter className="mx-0 mb-0 flex shrink-0 items-center justify-between border-t border-(--border-subtle) bg-(--surface-inset) px-6 py-4 sm:px-8">
         <span className="hidden text-xs text-(--text-muted) sm:inline">{F.requiredHint}</span>
         <div className="ml-auto flex items-center gap-2.5">
           <Button type="button" variant="ghost" disabled={isSubmitting} onClick={onCancel}>
@@ -822,7 +600,7 @@ export function UserFormDialog({ open, onOpenChange, user, onSaved }: UserFormDi
     <Dialog open={open} onOpenChange={close}>
       <DialogContent
         onCloseAutoFocus={returnFocus}
-        className="flex max-h-[92vh] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-[26px] border border-(--border-glass) bg-(image:--surface-modal) p-0 shadow-2xl sm:max-w-[780px]"
+        className="flex max-h-[92vh] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-[26px] border border-(--border-glass) bg-(image:--surface-modal) p-0 shadow-2xl sm:max-w-[min(900px,calc(100vw-2rem))]"
       >
         <DialogHeader className="flex shrink-0 flex-row items-center gap-3.5 border-b border-(--border-subtle) px-6 py-4.5 sm:px-8">
           <div

@@ -1,12 +1,15 @@
 'use client';
 
-import { Pencil, Plus, Shield, Trash2, Users } from 'lucide-react';
+import { Pencil, Plus, Trash2, Users, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/layout/page-header';
 import { AlertBanner } from '@/components/shared/alert-banner';
 import { ConfirmDialog } from '@/components/shared/confirm-dialog';
 import { DataTable, type DataTableColumn } from '@/components/shared/data-table';
+import { FilterChips } from '@/components/shared/filter-chips';
+import { ModuleAccessPills } from '@/components/shared/permission-matrix';
+import { SearchInput } from '@/components/shared/search-input';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
 import { normalizeError, toUserMessage } from '@/lib/api/errors';
@@ -16,31 +19,61 @@ import type { Role } from '../types';
 import { RoleFormDialog } from './role-form-dialog';
 
 const L = lo.rolesManagement;
+const TYPE_ALL = 'all';
 
 export function RolesView() {
   const [items, setItems] = useState<Role[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+  const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState<string>(TYPE_ALL);
   const [formOpen, setFormOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<Role | null>(null);
   const [toDelete, setToDelete] = useState<Role | null>(null);
 
-  const fetchRoles = async () => {
+  const reloadRoles = () => {
     setLoading(true);
     setError(null);
-    try {
-      const data = await rolesService.list();
-      setItems(data);
-    } catch (e) {
-      setError(toUserMessage(normalizeError(e)) || 'Failed to load roles');
-    } finally {
-      setLoading(false);
-    }
+    setReloadTick((n) => n + 1);
   };
 
   useEffect(() => {
-    void fetchRoles();
-  }, []);
+    let alive = true;
+    void rolesService
+      .list()
+      .then((data) => {
+        if (!alive) return;
+        setItems(data);
+        setError(null);
+      })
+      .catch((e: unknown) => {
+        if (!alive) return;
+        setError(toUserMessage(normalizeError(e)) || L.loadError);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [reloadTick]);
+
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter((r) => {
+      if (typeFilter === 'system' && !r.isSystem) return false;
+      if (typeFilter === 'custom' && r.isSystem) return false;
+      if (!q) return true;
+      return (
+        r.name.toLowerCase().includes(q) ||
+        (r.title ?? '').toLowerCase().includes(q) ||
+        (r.description ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [items, search, typeFilter]);
+
+  const hasFilters = Boolean(search.trim()) || typeFilter !== TYPE_ALL;
 
   const handleDelete = async () => {
     if (!toDelete) return;
@@ -48,10 +81,10 @@ export function RolesView() {
       await rolesService.remove(toDelete.id);
       toast.success(L.deleted);
       setToDelete(null);
-      await fetchRoles();
+      reloadRoles();
     } catch (e) {
       const parsed = normalizeError(e);
-      toast.error(toUserMessage(parsed) || 'Cannot delete role');
+      toast.error(toUserMessage(parsed) || L.deleteError);
     }
   };
 
@@ -60,24 +93,37 @@ export function RolesView() {
       {
         id: 'role',
         header: L.roleTitle,
-        className: 'min-w-48 whitespace-normal',
+        className: 'min-w-52 whitespace-normal',
         cell: (r) => (
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold text-(--text-strong)">{r.title || r.name}</span>
               <StatusBadge
                 tone={r.isSystem ? 'amber' : 'blue'}
                 label={r.isSystem ? L.systemRole : L.customRole}
               />
             </div>
-            <span className="text-[11px] text-(--text-muted)">{r.name}</span>
+            <span className="mt-0.5 block font-mono text-[11px] text-(--text-muted)">{r.name}</span>
+            {r.description ? (
+              <span className="mt-1 block text-xs text-(--text-secondary) xl:hidden">
+                {r.description}
+              </span>
+            ) : null}
           </div>
+        ),
+      },
+      {
+        id: 'permissions',
+        header: L.permissions,
+        className: 'min-w-60 whitespace-normal',
+        cell: (r) => (
+          <ModuleAccessPills role={r.name} modulePermissions={r.permissions} />
         ),
       },
       {
         id: 'description',
         header: L.description,
-        className: 'hidden min-w-56 whitespace-normal md:table-cell',
+        className: 'hidden min-w-52 whitespace-normal xl:table-cell',
         cell: (r) => (
           <span className="text-xs text-(--text-secondary)">{r.description || '—'}</span>
         ),
@@ -85,10 +131,10 @@ export function RolesView() {
       {
         id: 'userCount',
         header: L.userCount,
-        className: 'min-w-28 text-center',
+        className: 'min-w-24 text-center',
         cell: (r) => (
-          <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/5 px-2.5 py-1 text-xs text-(--text-secondary)">
-            <Users className="size-3 text-(--gold)" />
+          <span className="inline-flex items-center gap-1.5 rounded-lg border border-(--border-subtle) bg-(--surface-inset) px-2.5 py-1 text-xs font-medium text-(--text-secondary) tabular-nums">
+            <Users className="size-3 text-(--gold)" aria-hidden="true" />
             {r.userCount}
           </span>
         ),
@@ -101,7 +147,7 @@ export function RolesView() {
             <Button
               variant="ghost"
               size="icon"
-              aria-label={`${L.edit} ${r.name}`}
+              aria-label={`${L.edit} ${r.title || r.name}`}
               onClick={() => {
                 setEditingRole(r);
                 setFormOpen(true);
@@ -109,19 +155,19 @@ export function RolesView() {
             >
               <Pencil aria-hidden="true" />
             </Button>
-            {!r.isSystem && (
+            {!r.isSystem ? (
               <Button
                 variant="ghost"
                 size="icon"
                 disabled={r.userCount > 0}
-                title={r.userCount > 0 ? L.cannotDeleteWithUsers : undefined}
-                aria-label={`${L.delete} ${r.name}`}
+                title={r.userCount > 0 ? L.cannotDeleteWithUsers : L.delete}
+                aria-label={`${L.delete} ${r.title || r.name}`}
                 onClick={() => setToDelete(r)}
                 className="text-destructive hover:bg-destructive/10"
               >
                 <Trash2 aria-hidden="true" />
               </Button>
-            )}
+            ) : null}
           </div>
         ),
       },
@@ -132,7 +178,9 @@ export function RolesView() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
+        eyebrow={lo.admin.section}
         title={L.title}
+        meta={!loading ? L.totalCount(items.length) : undefined}
         actions={
           <Button
             onClick={() => {
@@ -146,12 +194,47 @@ export function RolesView() {
         }
       />
 
+      <div className="glass flex flex-wrap items-center gap-3 rounded-2xl p-4 sm:p-5">
+        <SearchInput
+          className="w-full sm:w-72"
+          value={search}
+          onChange={setSearch}
+          placeholder={L.searchPlaceholder}
+          aria-label={L.searchLabel}
+        />
+        <FilterChips
+          ariaLabel={L.typeFilter}
+          value={typeFilter}
+          onChange={setTypeFilter}
+          options={[
+            { value: TYPE_ALL, label: L.typeAll },
+            { value: 'system', label: L.systemRole },
+            { value: 'custom', label: L.customRole },
+          ]}
+        />
+        {hasFilters ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setSearch('');
+              setTypeFilter(TYPE_ALL);
+            }}
+            className="ml-auto gap-1.5 text-xs text-(--text-muted)"
+          >
+            <X className="size-3.5" aria-hidden="true" />
+            {lo.users.clearFilters}
+          </Button>
+        ) : null}
+      </div>
+
       {error ? (
         <AlertBanner
           tone="rose"
           title={error}
           action={
-            <Button variant="secondary" size="sm" onClick={() => void fetchRoles()}>
+            <Button variant="secondary" size="sm" onClick={reloadRoles}>
               {lo.common.retry}
             </Button>
           }
@@ -161,11 +244,11 @@ export function RolesView() {
       <DataTable
         caption={L.caption}
         columns={columns}
-        data={items}
+        data={filteredItems}
         getRowId={(r) => r.id}
-        total={items.length}
+        total={filteredItems.length}
         page={1}
-        pageSize={items.length || 10}
+        pageSize={Math.max(filteredItems.length, 10)}
         onPageChange={() => {}}
         isLoading={loading}
         emptyTitle={L.emptyTitle}
@@ -176,7 +259,7 @@ export function RolesView() {
         open={formOpen}
         onOpenChange={setFormOpen}
         role={editingRole}
-        onSaved={() => void fetchRoles()}
+        onSaved={reloadRoles}
       />
 
       <ConfirmDialog

@@ -150,6 +150,10 @@ export function hasPermission(
   // DEPARTMENT_HEAD has read-only audit: canView and canDownload only
   if (isDepartmentHead(u)) {
     if (actionKey === 'canView' || actionKey === 'canDownload') {
+      const modPerm = u.permissionsByModule?.[coreKey];
+      if (modPerm !== undefined) {
+        return Boolean(modPerm[actionKey]);
+      }
       return canAccessModule(u, m);
     }
     return false;

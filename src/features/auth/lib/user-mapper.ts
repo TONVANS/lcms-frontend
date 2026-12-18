@@ -81,12 +81,14 @@ function parsePermissionsByModule(
     }
   }
 
-  // Department head default audit permissions (View & Download)
+  // Department head read-only audit invariant (View & Download only; never write).
+  // Respect explicit server permissionsByModule when provided; default all 3 pillars when omitted.
   if (role === 'DEPARTMENT_HEAD') {
+    const hasExplicit = Object.keys(r).length > 0;
     for (const key of ['CONTRACTS', 'POWER_CONTRACTS', 'LEGAL_AND_DISPUTE', 'LEGAL_DOCUMENTS', 'LEGAL_CASES']) {
       result[key] = {
-        canView: true,
-        canDownload: true,
+        canView: hasExplicit ? Boolean(result[key]?.canView) : true,
+        canDownload: hasExplicit ? Boolean(result[key]?.canDownload) : true,
         canUpload: false,
         canEdit: false,
         canDelete: false,

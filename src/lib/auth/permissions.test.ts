@@ -121,4 +121,30 @@ describe('RBAC Permissions & 3 Core Pillars Matrix', () => {
     expect(hasPermission(docOnlyUser, 'LEGAL_CASES', 'view')).toBe(false);
     expect(hasPermission(docOnlyUser, 'LEGAL_CASES', 'create')).toBe(false);
   });
+
+  it('respects explicit module overrides for DEPARTMENT_HEAD while clamping write actions to false', () => {
+    const scopedHead = toUser({
+      id: 'head-2',
+      username: 'head_gc',
+      fullName: 'Scoped Department Head',
+      role: 'DEPARTMENT_HEAD',
+      permissionsByModule: {
+        CONTRACTS: { canView: true, canDownload: true, canUpload: true, canEdit: true, canDelete: true },
+        POWER_CONTRACTS: { canView: false, canDownload: false, canUpload: false, canEdit: false, canDelete: false },
+        LEGAL_AND_DISPUTE: { canView: true, canDownload: false, canUpload: false, canEdit: false, canDelete: false },
+      },
+    });
+
+    expect(hasPermission(scopedHead, 'gc', 'view')).toBe(true);
+    expect(hasPermission(scopedHead, 'gc', 'download')).toBe(true);
+    expect(hasPermission(scopedHead, 'gc', 'create')).toBe(false);
+    expect(hasPermission(scopedHead, 'gc', 'edit')).toBe(false);
+    expect(hasPermission(scopedHead, 'gc', 'delete')).toBe(false);
+
+    expect(canAccessModule(scopedHead, 'ppa')).toBe(false);
+    expect(hasPermission(scopedHead, 'ppa', 'view')).toBe(false);
+
+    expect(hasPermission(scopedHead, 'legal', 'view')).toBe(true);
+    expect(hasPermission(scopedHead, 'legal', 'download')).toBe(false);
+  });
 });
