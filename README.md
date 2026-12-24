@@ -44,7 +44,6 @@ Copy `.env.example` to `.env.local` and adjust. Note that `.env.local` overrides
 | `NEXT_PUBLIC_APP_NAME` | App name shown in the UI (`LCMS`). |
 | `NEXT_PUBLIC_API_MODE` | `mock` runs an in-browser mock API (axios-mock-adapter, no backend needed); `live` calls the real backend. |
 | `NEXT_PUBLIC_API_BASE_URL` | Backend base URL including `/api`. Default: `https://likely-ecology-refused-letters.trycloudflare.com/api` (Cloudflare tunnel). |
-| `NEXT_PUBLIC_MAX_UPLOAD_MB` | Client-side upload size limit in MB (default 25). |
 | `SESSION_COOKIE_NAME` | Cookie name read by `src/proxy.ts` (`lcms_session`). |
 
 `NEXT_PUBLIC_*` values are inlined at build time, so restart `pnpm dev` (or rebuild) after changing them.

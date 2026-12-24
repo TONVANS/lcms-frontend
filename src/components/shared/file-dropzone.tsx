@@ -2,14 +2,12 @@
 
 import { UploadCloud } from 'lucide-react';
 import { type ChangeEvent, type DragEvent, useId, useState } from 'react';
-import { env } from '@/config/env';
 import { lo } from '@/lib/i18n/lo';
 import { cn } from '@/lib/utils/cn';
 
 export interface FileDropzoneProps {
   onFilesSelected: (files: File[]) => void;
   onReject?: (messages: string[]) => void;
-  maxSizeMb?: number;
   accept?: string;
   disabled?: boolean;
   className?: string;
@@ -42,7 +40,6 @@ function matchesAccept(file: File, accept: string): boolean {
 export function FileDropzone({
   onFilesSelected,
   onReject,
-  maxSizeMb = env.NEXT_PUBLIC_MAX_UPLOAD_MB,
   accept = '.pdf,.doc,.docx,.jpg,.jpeg,.png',
   disabled = false,
   className,
@@ -56,8 +53,6 @@ export function FileDropzone({
     const rejected: string[] = [];
     for (const file of files) {
       if (!matchesAccept(file, accept)) rejected.push(lo.dropzone.badType(file.name));
-      else if (file.size > maxSizeMb * 1024 * 1024)
-        rejected.push(lo.dropzone.tooLarge(file.name, maxSizeMb));
       else valid.push(file);
     }
     if (rejected.length > 0) onReject?.(rejected);
@@ -122,7 +117,7 @@ export function FileDropzone({
       </p>
 
       <p id={hintId} className="mt-1 text-xs text-[var(--text-muted)]">
-        {lo.dropzone.hint(acceptLabel(accept), maxSizeMb)}
+        {lo.dropzone.hint(acceptLabel(accept))}
       </p>
     </label>
   );

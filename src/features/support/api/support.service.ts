@@ -49,7 +49,10 @@ export const supportService = {
       form.append('priority', fields.priority);
       form.append('file', file);
       return api
-        .post(endpoints.support.tickets, form, { headers: { 'Content-Type': 'multipart/form-data' } })
+        .post(endpoints.support.tickets, form, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+          timeout: 0,
+        })
         .then((r) => toSupportTicket(unwrap<unknown>(r.data)));
     }
     return api

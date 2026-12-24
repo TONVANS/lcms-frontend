@@ -18,7 +18,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { env } from '@/config/env';
 import { documentsService } from '@/features/documents';
 import { useReturnFocus } from '@/hooks/use-return-focus';
 import { normalizeError, toUserMessage } from '@/lib/api/errors';
@@ -182,7 +181,6 @@ function GcContractFormBody({ contract, onOpenChange, onSaved, busyRef, onBusyCh
               <FileDropzone
                 disabled={isBusy}
                 accept={ACCEPT_ATTACHMENTS}
-                maxSizeMb={env.NEXT_PUBLIC_MAX_UPLOAD_MB}
                 onFilesSelected={addFiles}
                 onReject={(messages) => toast.error(messages.join(' · '))}
               />

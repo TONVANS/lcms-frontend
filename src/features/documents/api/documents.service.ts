@@ -17,6 +17,7 @@ export const documentsService = {
     return api
       .post(endpoints.attachments.upload(module, entityId), formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 0,
       })
       .then((r) => toAttachment(unwrap<unknown>(r.data)));
   },

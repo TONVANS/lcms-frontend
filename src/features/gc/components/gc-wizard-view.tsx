@@ -15,7 +15,6 @@ import { GlassCard } from '@/components/shared/glass-card';
 import { Stepper } from '@/components/shared/stepper';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
-import { env } from '@/config/env';
 import { documentsService } from '@/features/documents';
 import { normalizeError, toUserMessage } from '@/lib/api/errors';
 import { MODULES } from '@/lib/constants/modules';
@@ -462,7 +461,6 @@ export function GcWizardView() {
                       <FileDropzone
                         disabled={submitting}
                         accept={ACCEPT_ATTACHMENTS}
-                        maxSizeMb={env.NEXT_PUBLIC_MAX_UPLOAD_MB}
                         onFilesSelected={addFiles}
                         onReject={(messages) => toast.error(messages.join(' · '))}
                       />

@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { env } from '@/config/env';
 import { lo } from '@/lib/i18n/lo';
 import { TICKET_PRIORITIES, TICKET_STATUSES } from '../types';
 
@@ -20,11 +19,6 @@ export const ticketFormSchema = z.object({
       if (!f) return;
       if (!IMAGE_EXT.test(f.name) || (f.type && !IMAGE_MIME.has(f.type))) {
         ctx.addIssue({ code: 'custom', message: lo.support.errors.fileType });
-      } else if (f.size > env.NEXT_PUBLIC_MAX_UPLOAD_MB * 1024 * 1024) {
-        ctx.addIssue({
-          code: 'custom',
-          message: lo.support.errors.fileSize(env.NEXT_PUBLIC_MAX_UPLOAD_MB),
-        });
       }
     }),
 });

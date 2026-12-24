@@ -7,7 +7,6 @@ import { ConfirmDialog } from '@/components/shared/confirm-dialog';
 import { FileDropzone } from '@/components/shared/file-dropzone';
 import { FileList } from '@/components/shared/file-list';
 import { Button } from '@/components/ui/button';
-import { env } from '@/config/env';
 import { normalizeError, toUserMessage } from '@/lib/api/errors';
 import { lo } from '@/lib/i18n/lo';
 import type { Attachment, AttachmentModule } from '@/types/domain';
@@ -178,7 +177,6 @@ export function DocumentManager({
             onFilesSelected={handleFilesSelected}
             onReject={handleReject}
             accept={ACCEPT}
-            maxSizeMb={env.NEXT_PUBLIC_MAX_UPLOAD_MB}
             disabled={isUploading}
           />
         </div>

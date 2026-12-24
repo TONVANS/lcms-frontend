@@ -20,7 +20,6 @@ import { FileList, type FileItem } from '@/components/shared/file-list';
 import { GlassCard } from '@/components/shared/glass-card';
 import { Stepper } from '@/components/shared/stepper';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { env } from '@/config/env';
 import { documentsService } from '@/features/documents';
 import { useProjectTypes } from '@/features/lookups';
 import { normalizeError, toUserMessage } from '@/lib/api/errors';
@@ -479,7 +478,6 @@ export function PpaWizardView() {
                       <FileDropzone
                         disabled={submitting}
                         accept={ACCEPT_ATTACHMENTS}
-                        maxSizeMb={env.NEXT_PUBLIC_MAX_UPLOAD_MB}
                         onFilesSelected={addFiles}
                         onReject={(messages) => toast.error(messages.join(' · '))}
                       />

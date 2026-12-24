@@ -17,7 +17,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { env } from '@/config/env';
 import { documentsService } from '@/features/documents';
 import { useProjectTypes } from '@/features/lookups';
 import { useReturnFocus } from '@/hooks/use-return-focus';
@@ -182,7 +181,6 @@ function PpaContractFormBody({ contract, defaultType, onOpenChange, onSaved, bus
               <FileDropzone
                 disabled={isBusy}
                 accept={ACCEPT_ATTACHMENTS}
-                maxSizeMb={env.NEXT_PUBLIC_MAX_UPLOAD_MB}
                 onFilesSelected={addFiles}
                 onReject={(messages) => toast.error(messages.join(' · '))}
               />
