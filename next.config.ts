@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 import {
   DEFAULT_API_BASE_URL,
   readWranglerApiBaseUrl,
+  readWranglerVar,
   resolveBuildApiBaseUrl,
 } from "./src/config/wrangler-env";
 
@@ -11,6 +12,14 @@ const apiBaseUrl = resolveBuildApiBaseUrl({
   wranglerApiBaseUrl,
   fallback: DEFAULT_API_BASE_URL,
 });
+const compressThresholdMb =
+  process.env.NEXT_PUBLIC_COMPRESS_THRESHOLD_MB?.trim() ||
+  readWranglerVar("NEXT_PUBLIC_COMPRESS_THRESHOLD_MB") ||
+  "20";
+const maxRequestMb =
+  process.env.NEXT_PUBLIC_MAX_REQUEST_MB?.trim() ||
+  readWranglerVar("NEXT_PUBLIC_MAX_REQUEST_MB") ||
+  "95";
 let apiOrigin = "";
 try {
   apiOrigin = new URL(apiBaseUrl).origin;
@@ -69,6 +78,8 @@ const nextConfig: NextConfig = {
   /* config options here */
   env: {
     NEXT_PUBLIC_API_BASE_URL: apiBaseUrl,
+    NEXT_PUBLIC_COMPRESS_THRESHOLD_MB: compressThresholdMb,
+    NEXT_PUBLIC_MAX_REQUEST_MB: maxRequestMb,
   },
   images: {
     unoptimized: true,

@@ -7,6 +7,8 @@ const schema = z.object({
     .string()
     .min(1)
     .default('https://likely-ecology-refused-letters.trycloudflare.com/api'),
+  NEXT_PUBLIC_COMPRESS_THRESHOLD_MB: z.coerce.number().positive().default(20),
+  NEXT_PUBLIC_MAX_REQUEST_MB: z.coerce.number().positive().default(95),
   NEXT_PUBLIC_SITE_URL: z.string().url().optional(),
 });
 
@@ -17,6 +19,8 @@ export function parseEnv(raw: Record<string, string | undefined>): Env {
     NEXT_PUBLIC_APP_NAME: raw.NEXT_PUBLIC_APP_NAME || undefined,
     NEXT_PUBLIC_API_MODE: raw.NEXT_PUBLIC_API_MODE || undefined,
     NEXT_PUBLIC_API_BASE_URL: raw.NEXT_PUBLIC_API_BASE_URL || undefined,
+    NEXT_PUBLIC_COMPRESS_THRESHOLD_MB: raw.NEXT_PUBLIC_COMPRESS_THRESHOLD_MB || undefined,
+    NEXT_PUBLIC_MAX_REQUEST_MB: raw.NEXT_PUBLIC_MAX_REQUEST_MB || undefined,
     NEXT_PUBLIC_SITE_URL: raw.NEXT_PUBLIC_SITE_URL || undefined,
   });
 }
@@ -26,5 +30,7 @@ export const env: Env = parseEnv({
   NEXT_PUBLIC_APP_NAME: process.env.NEXT_PUBLIC_APP_NAME,
   NEXT_PUBLIC_API_MODE: process.env.NEXT_PUBLIC_API_MODE,
   NEXT_PUBLIC_API_BASE_URL: process.env.NEXT_PUBLIC_API_BASE_URL,
+  NEXT_PUBLIC_COMPRESS_THRESHOLD_MB: process.env.NEXT_PUBLIC_COMPRESS_THRESHOLD_MB,
+  NEXT_PUBLIC_MAX_REQUEST_MB: process.env.NEXT_PUBLIC_MAX_REQUEST_MB,
   NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL,
 });

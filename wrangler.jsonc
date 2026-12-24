@@ -15,6 +15,8 @@
     "NEXT_PUBLIC_APP_NAME": "LCMS",
     "NEXT_PUBLIC_API_MODE": "live",
     "NEXT_PUBLIC_API_BASE_URL": "https://palace-precision-science-worth.trycloudflare.com/api",
+    "NEXT_PUBLIC_COMPRESS_THRESHOLD_MB": "20",
+    "NEXT_PUBLIC_MAX_REQUEST_MB": "95",
     "NEXT_PUBLIC_SITE_URL": "https://lcms-frontend.02091886915-ss.workers.dev",
     "SESSION_COOKIE_NAME": "lcms_session"
   }

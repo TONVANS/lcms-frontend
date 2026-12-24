@@ -582,6 +582,20 @@ export const lo = {
     fileUploaded: 'ອັບໂຫຼດເອກະສານສຳເລັດ',
     fileDeleted: 'ລຶບເອກະສານສຳເລັດ',
     badType: (name: string) => `ໄຟລ໌ ${name} ບໍ່ຮອງຮັບປະເພດນີ້`,
+    compressing: 'ກຳລັງບີບອັດໄຟລ໌...',
+    compressingFile: (name: string) => `ກຳລັງບີບອັດ ${name}`,
+    compressingPages: (current: number, total: number) => `ໜ້າ ${current}/${total}`,
+    compressingTier: (dpi: number) => `${dpi} DPI`,
+    cancelCompression: 'ຍົກເລີກ',
+    compressedSummary: (name: string, fromSize: string, toSize: string) =>
+      `ບີບອັດ ${name} ສຳເລັດ: ${fromSize} → ${toSize}`,
+    compressionCancelled: 'ຍົກເລີກການບີບອັດໄຟລ໌ແລ້ວ',
+    stillTooLarge: (name: string, compressedSize: string, maxMb: number) =>
+      `ໄຟລ໌ ${name} ຫຼັງບີບອັດຍັງມີຂະໜາດ ${compressedSize} (ເກີນ ${maxMb}MB) ກະລຸນາແບ່ງໄຟລ໌ PDF ເປັນສ່ວນໆແລ້ວອັບໂຫຼດໃໝ່`,
+    tooLargeNonCompressible: (name: string, size: string, maxMb: number) =>
+      `ໄຟລ໌ ${name} (${size}) ໃຫຍ່ເກີນ ${maxMb}MB ແລະ ບໍ່ສາມາດບີບອັດອັດຕະໂນມັດໄດ້`,
+    pdfEncryptedTooLarge: (name: string, maxMb: number) =>
+      `ໄຟລ໌ ${name} ຖືກລັອກດ້ວຍລະຫັດຜ່ານ ບໍ່ສາມາດບີບອັດໄດ້ ແລະ ໃຫຍ່ເກີນ ${maxMb}MB`,
     downloadFile: (name: string) => `ດາວໂຫຼດ ${name}`,
     deleteFile: (name: string) => `ລຶບ ${name}`,
     previewFile: (name: string) => `ເບິ່ງ ${name}`,

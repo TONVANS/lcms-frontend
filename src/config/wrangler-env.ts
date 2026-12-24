@@ -20,9 +20,10 @@ export function stripJsonComments(input: string): string {
 }
 
 /**
- * Reads `vars.NEXT_PUBLIC_API_BASE_URL` from `wrangler.jsonc`.
+ * Reads a named string variable from `wrangler.jsonc`'s `vars` block.
  */
-export function readWranglerApiBaseUrl(
+export function readWranglerVar(
+  varName: string,
   wranglerPath: string = path.join(process.cwd(), 'wrangler.jsonc'),
   warn: (message: string) => void = console.warn,
 ): string | undefined {
@@ -32,19 +33,29 @@ export function readWranglerApiBaseUrl(
     const parsed = JSON.parse(stripJsonComments(raw)) as {
       vars?: Record<string, unknown>;
     };
-    const value = parsed?.vars?.NEXT_PUBLIC_API_BASE_URL;
+    const value = parsed?.vars?.[varName];
     if (typeof value === 'string' && value.trim().length > 0) {
       return value.trim();
     }
     return undefined;
   } catch (error) {
     warn(
-      `[next.config] Failed to read NEXT_PUBLIC_API_BASE_URL from ${wranglerPath}: ${
+      `[next.config] Failed to read ${varName} from ${wranglerPath}: ${
         error instanceof Error ? error.message : String(error)
       }`,
     );
     return undefined;
   }
+}
+
+/**
+ * Reads `vars.NEXT_PUBLIC_API_BASE_URL` from `wrangler.jsonc`.
+ */
+export function readWranglerApiBaseUrl(
+  wranglerPath: string = path.join(process.cwd(), 'wrangler.jsonc'),
+  warn: (message: string) => void = console.warn,
+): string | undefined {
+  return readWranglerVar('NEXT_PUBLIC_API_BASE_URL', wranglerPath, warn);
 }
 
 export interface ResolveBuildApiBaseUrlOptions {
